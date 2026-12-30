@@ -1,4 +1,4 @@
-const shell='otonote-shell-v1'
+const shell='otonote-shell-v2'
 const root=self.registration.scope
 const files=['index.html','manifest.webmanifest','icon-192.png','icon-512.png','maskable.png','apple-touch-icon.png']
 const urls=files.map(path=>new URL(path,root).href)
