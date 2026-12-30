@@ -1,0 +1,568 @@
+<!doctype html>
+<html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:; style-src 'unsafe-inline'; worker-src blob:; media-src blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>音ノート | TinyASR</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6fa;color:#172541;font:15px/1.6 'Yu Gothic UI',Meiryo,sans-serif}
+main{max-width:940px;margin:auto;padding:30px 22px}header,.row,nav{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header{margin-bottom:26px}h1,h2{margin:0;font-size:22px}h2{font-size:18px}small,footer,summary,#count{font-size:13px;color:#63718b}.end{margin-left:auto}#badge{color:#04695c;background:#dff4ec;border-radius:30px;padding:5px 13px;font-size:13px}
+section{background:white;border:1px solid #dee4ee;border-radius:20px;margin:18px 0;padding:24px;box-shadow:0 5px 20px #26365806}
+#deck{background:#132544;color:#fff;border:none;padding:26px 28px}#deck small{color:#b6c7df}canvas{display:block;width:100%;height:100px;margin:10px 0 18px}
+#time{font:500 24px monospace;letter-spacing:1px}button,select{font:inherit;font-weight:600;cursor:pointer;border:1px solid #d8dfeb;background:white;color:#233456;border-radius:10px;padding:10px 17px}button:disabled{opacity:.5;cursor:default}button:hover:enabled{filter:brightness(.94)}#mic{background:#70e6ce;border-color:transparent;color:#092e33}#mic.live{background:#ffb3ab}#choose,select{background:#233858;color:white;border:1px solid #516382}select{font-size:14px}textarea{resize:vertical;width:100%;min-height:240px;border:none;border-top:1px solid #e6ebf4;margin:17px 0;padding:16px 3px;color:inherit;font:17px/2 Meiryo,sans-serif}textarea::placeholder{color:#8a96ac}#save{background:#2459cf;border-color:transparent;color:white}#reset{border:none;color:#657490}#msg{overflow-wrap:anywhere}audio{width:100%;height:38px;margin-top:18px}footer{padding:4px}summary{cursor:pointer}pre{white-space:pre-wrap;overflow-wrap:anywhere}#deck.drag{outline:4px dashed #36c9b2}#brand{background:#1954cc;border-radius:12px}#filename{max-width:100%;overflow-wrap:anywhere}button:focus-visible,textarea:focus-visible{outline:3px solid #60baff}
+@media(max-width:620px){main{padding:18px 12px}section,#deck{padding:16px}header,.row,nav{gap:8px}button,select{font-size:14px;padding:10px}nav small{display:none}nav select{margin-left:0!important}header small{display:none}#msg{font-size:13px}#time{font-size:18px}canvas{height:72px}#badge{font-size:12px}textarea{min-height:190px}}
+</style>
+<main>
+<header><svg id="brand" width="42" height="42" viewBox="0 0 42 42"><path d="M9 18v6m6-12v18m6-23v28m6-22v16m6-11v6" stroke="#fff" stroke-width="3" stroke-linecap="round"/></svg><h1>音ノート</h1><small>TinyASR / 日本語</small><span id="badge" class="end">● 端末内で処理</span></header>
+<section id="deck">
+<div class="row"><span id="msg" role="status">日本語モデルを準備中...</span><span id="time" class="end">00:00</span></div>
+<canvas></canvas>
+<nav><button disabled id="mic">●　録音開始</button><button disabled id="choose">音声ファイルを選択</button><small>またはここにドロップ</small><select class="end" id="lang" aria-label="日本語の表記"><option value="ja">漢字かな交じり</option><option value="ja-Hira">ひらがな</option><option value="ja-Kana">カタカナ</option></select></nav>
+<input type="file" id="file" hidden accept="audio/*,.m4a,.mp3,.wav,.webm,.mp4">
+<audio hidden controls></audio><div class="row"><small id="filename"></small><button hidden id="wav" class="end">録音を保存</button></div>
+</section>
+<section><div class="row"><h2>文字起こし</h2><span id="count">0 文字</span><button id="reset" class="end">クリア</button></div>
+<textarea id="out" aria-label="文字起こし結果" placeholder="録音を開始するか、音声ファイルを選択してください。&#10;認識が終わったら、ここで文章を編集できます。"></textarea>
+<div class="row"><small id="note" role="status">ページを閉じると内容は消えます。</small><button id="copy" class="end">コピー</button><button id="save">TXT 保存</button></div></section>
+<footer>音声や文章を外部に送信しません。対応形式はブラウザにより異なります（WAV・MP3 など）。
+<details><summary>使い方とライセンス</summary>Chrome・Edge の最新版で開き、マイクの使用を許可してください。長時間の音声はメモリを多く使います。短く分割してご利用ください。録音中は画面を開いたままにしてください。TXT は原則 Windows 用の ANSI（CP932）です。<pre>TinyASR / TelegramMessenger - https://github.com/dkaraush/tinyasr
+Web worker from web/index.html integrated into a custom offline Japanese interface. Includes tinyasr.wasm and models/ja.tzf.gz.
+
+                                 Apache License
+                           Version 2.0, January 2004
+                        http://www.apache.org/licenses/
+
+   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+
+   1. Definitions.
+
+      &quot;License&quot; shall mean the terms and conditions for use, reproduction,
+      and distribution as defined by Sections 1 through 9 of this document.
+
+      &quot;Licensor&quot; shall mean the copyright owner or entity authorized by
+      the copyright owner that is granting the License.
+
+      &quot;Legal Entity&quot; shall mean the union of the acting entity and all
+      other entities that control, are controlled by, or are under common
+      control with that entity. For the purposes of this definition,
+      &quot;control&quot; means (i) the power, direct or indirect, to cause the
+      direction or management of such entity, whether by contract or
+      otherwise, or (ii) ownership of fifty percent (50%) or more of the
+      outstanding shares, or (iii) beneficial ownership of such entity.
+
+      &quot;You&quot; (or &quot;Your&quot;) shall mean an individual or Legal Entity
+      exercising permissions granted by this License.
+
+      &quot;Source&quot; form shall mean the preferred form for making modifications,
+      including but not limited to software source code, documentation
+      source, and configuration files.
+
+      &quot;Object&quot; form shall mean any form resulting from mechanical
+      transformation or translation of a Source form, including but
+      not limited to compiled object code, generated documentation,
+      and conversions to other media types.
+
+      &quot;Work&quot; shall mean the work of authorship, whether in Source or
+      Object form, made available under the License, as indicated by a
+      copyright notice that is included in or attached to the work
+      (an example is provided in the Appendix below).
+
+      &quot;Derivative Works&quot; shall mean any work, whether in Source or Object
+      form, that is based on (or derived from) the Work and for which the
+      editorial revisions, annotations, elaborations, or other modifications
+      represent, as a whole, an original work of authorship. For the purposes
+      of this License, Derivative Works shall not include works that remain
+      separable from, or merely link (or bind by name) to the interfaces of,
+      the Work and Derivative Works thereof.
+
+      &quot;Contribution&quot; shall mean any work of authorship, including
+      the original version of the Work and any modifications or additions
+      to that Work or Derivative Works thereof, that is intentionally
+      submitted to Licensor for inclusion in the Work by the copyright owner
+      or by an individual or Legal Entity authorized to submit on behalf of
+      the copyright owner. For the purposes of this definition, &quot;submitted&quot;
+      means any form of electronic, verbal, or written communication sent
+      to the Licensor or its representatives, including but not limited to
+      communication on electronic mailing lists, source code control systems,
+      and issue tracking systems that are managed by, or on behalf of, the
+      Licensor for the purpose of discussing and improving the Work, but
+      excluding communication that is conspicuously marked or otherwise
+      designated in writing by the copyright owner as &quot;Not a Contribution.&quot;
+
+      &quot;Contributor&quot; shall mean Licensor and any individual or Legal Entity
+      on behalf of whom a Contribution has been received by Licensor and
+      subsequently incorporated within the Work.
+
+   2. Grant of Copyright License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      copyright license to reproduce, prepare Derivative Works of,
+      publicly display, publicly perform, sublicense, and distribute the
+      Work and such Derivative Works in Source or Object form.
+
+   3. Grant of Patent License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      (except as stated in this section) patent license to make, have made,
+      use, offer to sell, sell, import, and otherwise transfer the Work,
+      where such license applies only to those patent claims licensable
+      by such Contributor that are necessarily infringed by their
+      Contribution(s) alone or by combination of their Contribution(s)
+      with the Work to which such Contribution(s) was submitted. If You
+      institute patent litigation against any entity (including a
+      cross-claim or counterclaim in a lawsuit) alleging that the Work
+      or a Contribution incorporated within the Work constitutes direct
+      or contributory patent infringement, then any patent licenses
+      granted to You under this License for that Work shall terminate
+      as of the date such litigation is filed.
+
+   4. Redistribution. You may reproduce and distribute copies of the
+      Work or Derivative Works thereof in any medium, with or without
+      modifications, and in Source or Object form, provided that You
+      meet the following conditions:
+
+      (a) You must give any other recipients of the Work or
+          Derivative Works a copy of this License; and
+
+      (b) You must cause any modified files to carry prominent notices
+          stating that You changed the files; and
+
+      (c) You must retain, in the Source form of any Derivative Works
+          that You distribute, all copyright, patent, trademark, and
+          attribution notices from the Source form of the Work,
+          excluding those notices that do not pertain to any part of
+          the Derivative Works; and
+
+      (d) If the Work includes a &quot;NOTICE&quot; text file as part of its
+          distribution, then any Derivative Works that You distribute must
+          include a readable copy of the attribution notices contained
+          within such NOTICE file, excluding those notices that do not
+          pertain to any part of the Derivative Works, in at least one
+          of the following places: within a NOTICE text file distributed
+          as part of the Derivative Works; within the Source form or
+          documentation, if provided along with the Derivative Works; or,
+          within a display generated by the Derivative Works, if and
+          wherever such third-party notices normally appear. The contents
+          of the NOTICE file are for informational purposes only and
+          do not modify the License. You may add Your own attribution
+          notices within Derivative Works that You distribute, alongside
+          or as an addendum to the NOTICE text from the Work, provided
+          that such additional attribution notices cannot be construed
+          as modifying the License.
+
+      You may add Your own copyright statement to Your modifications and
+      may provide additional or different license terms and conditions
+      for use, reproduction, or distribution of Your modifications, or
+      for any such Derivative Works as a whole, provided Your use,
+      reproduction, and distribution of the Work otherwise complies with
+      the conditions stated in this License.
+
+   5. Submission of Contributions. Unless You explicitly state otherwise,
+      any Contribution intentionally submitted for inclusion in the Work
+      by You to the Licensor shall be under the terms and conditions of
+      this License, without any additional terms or conditions.
+      Notwithstanding the above, nothing herein shall supersede or modify
+      the terms of any separate license agreement you may have executed
+      with Licensor regarding such Contributions.
+
+   6. Trademarks. This License does not grant permission to use the trade
+      names, trademarks, service marks, or product names of the Licensor,
+      except as required for reasonable and customary use in describing the
+      origin of the Work and reproducing the content of the NOTICE file.
+
+   7. Disclaimer of Warranty. Unless required by applicable law or
+      agreed to in writing, Licensor provides the Work (and each
+      Contributor provides its Contributions) on an &quot;AS IS&quot; BASIS,
+      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+      implied, including, without limitation, any warranties or conditions
+      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
+      PARTICULAR PURPOSE. You are solely responsible for determining the
+      appropriateness of using or redistributing the Work and assume any
+      risks associated with Your exercise of permissions under this License.
+
+   8. Limitation of Liability. In no event and under no legal theory,
+      whether in tort (including negligence), contract, or otherwise,
+      unless required by applicable law (such as deliberate and grossly
+      negligent acts) or agreed to in writing, shall any Contributor be
+      liable to You for damages, including any direct, indirect, special,
+      incidental, or consequential damages of any character arising as a
+      result of this License or out of the use or inability to use the
+      Work (including but not limited to damages for loss of goodwill,
+      work stoppage, computer failure or malfunction, or any and all
+      other commercial damages or losses), even if such Contributor
+      has been advised of the possibility of such damages.
+
+   9. Accepting Warranty or Additional Liability. While redistributing
+      the Work or Derivative Works thereof, You may choose to offer,
+      and charge a fee for, acceptance of support, warranty, indemnity,
+      or other liability obligations and/or rights consistent with this
+      License. However, in accepting such obligations, You may act only
+      on Your own behalf and on Your sole responsibility, not on behalf
+      of any other Contributor, and only if You agree to indemnify,
+      defend, and hold each Contributor harmless for any liability
+      incurred by, or claims asserted against, such Contributor by reason
+      of your accepting any such warranty or additional liability.
+
+   END OF TERMS AND CONDITIONS
+
+   APPENDIX: How to apply the Apache License to your work.
+
+      To apply the Apache License to your work, attach the following
+      boilerplate notice, with the fields enclosed by brackets &quot;[]&quot;
+      replaced with your own identifying information. (Don&#x27;t include
+      the brackets!)  The text should be enclosed in the appropriate
+      comment syntax for the file format. We also recommend that a
+      file or class name and description of purpose be included on the
+      same &quot;printed page&quot; as the copyright notice for easier
+      identification within third-party archives.
+
+   Copyright [yyyy] [name of copyright owner]
+
+   Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+   you may not use this file except in compliance with the License.
+   You may obtain a copy of the License at
+
+       http://www.apache.org/licenses/LICENSE-2.0
+
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+   See the License for the specific language governing permissions and
+   limitations under the License.
+
+
+Silero VAD - https://github.com/snakers4/silero-vad
+MIT License
+
+Copyright (c) 2020-present Silero Team
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the &quot;Software&quot;), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED &quot;AS IS&quot;, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+</pre></details></footer>
+</main>
+<script id="threads-src" type="text/plain">
+// Each engine has its own memory and helpers: live recognition and language ID can run concurrently.
+let MEM, H = 0, ctl, runTask;
+const mem = () => new Uint8Array(MEM.buffer);
+function str(p) { if (!p) return null; const m = mem(); let e = p; while (m[e]) e++; return new TextDecoder().decode(m.slice(p, e)); }
+const SPIN = 2000;  // checks before sleeping (the next step usually comes within microseconds)
+function parallel_for(n, task, ctx) {
+  ctl[1] = n; ctl[4] = task; ctl[5] = ctx; Atomics.store(ctl, 2, 0); Atomics.store(ctl, 3, 0);
+  Atomics.add(ctl, 0, 1); Atomics.notify(ctl, 0);
+  for (;;) { const i = Atomics.add(ctl, 2, 1); if (i >= n) break; runTask(task, ctx, i); }
+  // every helper reports once per step (all of them started before the first): ctx is not used after this returns
+  for (let k = 0, done; (done = Atomics.load(ctl, 3)) < H; k++) if (k > SPIN) Atomics.wait(ctl, 3, done, 1);
+}
+async function instantiate(m, name) {
+  const now = () => performance.now() / 1000;
+  if (m.mt && m.threads > 1 && self.crossOriginIsolated && typeof SharedArrayBuffer === "function") {
+    const helpers = [];
+    let src, timeout;
+    try {
+      MEM = new WebAssembly.Memory({ initial: 1024, maximum: 16384, shared: true });
+      ctl = new Int32Array(new SharedArrayBuffer(64));  // step, n, next task, helpers done, task, ctx
+      const mod = new WebAssembly.Module(m.mt);
+      const ex = new WebAssembly.Instance(mod, { env: { memory: MEM, now, parallel_for } }).exports;
+      runTask = ex[name + "_web_task"];
+      if (!runTask) throw new Error("not a threaded build");
+      const STACK = 1 << 20, alloc = ex[name + "_alloc"];
+      src = URL.createObjectURL(new Blob([m.helper], { type: "text/javascript" }));
+      await new Promise((resolve, reject) => {
+        let up = 0;
+        timeout = setTimeout(() => reject(new Error("helper startup timed out")), 10000);
+        for (let k = 1; k < m.threads; k++) {
+          const w = new Worker(src);
+          helpers.push(w);
+          w.onerror = w.onmessageerror = e => { e.preventDefault(); reject(e); };
+          w.onmessage = () => { if (++up === m.threads - 1) resolve(); };
+          w.postMessage({ mod, name, memory: MEM, ctl, top: alloc(STACK) + STACK, tls: alloc(ex.__tls_size.value), spin: SPIN });
+        }
+      });
+      H = helpers.length;
+      for (const w of helpers) w.onerror = w.onmessageerror = w.onmessage = null;
+      return ex;
+    } catch (err) {
+      helpers.forEach(w => w.terminate());
+      runTask = null;
+      console.warn(name + ": using one thread", err);
+    } finally {
+      clearTimeout(timeout);
+      if (src) URL.revokeObjectURL(src);
+    }
+  }
+  const ex = new WebAssembly.Instance(new WebAssembly.Module(m.wasm), { env: { now } }).exports;
+  MEM = ex.memory;
+  return ex;
+}
+</script>
+<script id="worker-src" type="text/plain">
+// Recognition worker: tinyasr (WebAssembly), one Models per downloaded model, one Session per recording. All the
+// session logic (streaming pass, re-decodes, Silero VAD, end of turn) is in the library; this only moves bytes and JSON.
+let x = null;
+const models = {};  // file -> tinyasr_models pointer
+const BEAM = 1;  // beam width of the full-context pass (0: the library's default, 4; 1: greedy): greedy, beam 4 is ~20% slower in wasm
+let S = 0, M = 0;
+function put(b) { const p = x.tinyasr_alloc(b.length); mem().set(b, p); return [p, b.length]; }
+function cstr(s) { return put(new TextEncoder().encode(s + "\0")); }
+function free([p, n]) { x.tinyasr_dealloc(p, n); }
+function withPcm(a, f) {
+  const p = x.tinyasr_alloc(a.length * 4);
+  new Float32Array(MEM.buffer, p, a.length).set(a);
+  try { return f(p); } finally { x.tinyasr_dealloc(p, a.length * 4); }
+}
+let vad = null, para = null;
+
+function load(file, buf) {
+  if (models[file]) return;
+  const a = put(new Uint8Array(buf)), v = put(vad), err = x.tinyasr_alloc(256);
+  const m = x.tinyasr_load(a[0], a[1], v[0], v[1], err, 256);
+  free(a); free(v);
+  const e = str(err); x.tinyasr_dealloc(err, 256);
+  if (!m) throw new Error(e || "could not load " + file);
+  if (para) {
+    const pb = put(para), pe = x.tinyasr_alloc(256);
+    x.tinyasr_set_para(m, pb[0], pb[1], pe, 256);
+    free(pb); x.tinyasr_dealloc(pe, 256);
+  }
+  if (H) x.tinyasr_set_parallel_for(m, x.tinyasr_web_parallel_for(), 0, H + 1);
+  models[file] = m;
+}
+// A session / file takes exactly one language (tinylid picks it, below); without one, or with several, the library
+// returns NULL and says why
+function create(make, lang) {
+  const l = cstr(lang || ""), err = x.tinyasr_alloc(512);
+  mem()[err] = 0;
+  const p = make(l[0], err, 512), e = str(err);
+  free(l); x.tinyasr_dealloc(err, 512);
+  if (!p) throw new Error(e || "could not start recognition");
+  return p;
+}
+const newSession = lang => create((l, err, n) => x.tinyasr_session_new(M, l, x.tinyasr_clock(), BEAM, 0, err, n), lang);
+function stop() {
+  if (!S) return;
+  postMessage({ type: "events", ev: JSON.parse(str(x.tinyasr_session_finish(S))) });
+  x.tinyasr_session_free(S); S = 0;
+}
+
+onmessage = async ev => {
+  const m = ev.data;
+  try {
+    if (m.type === "init") {
+      vad = new Uint8Array(m.vad);
+      para = m.para ? new Uint8Array(m.para) : null;
+      x = await instantiate(m, "tinyasr");
+      postMessage({ type: "ready", threads: H + 1 });
+    } else if (m.type === "model") {
+      const t = performance.now();
+      load(m.file, m.buf);
+      postMessage({ type: "loaded", file: m.file, ms: performance.now() - t });
+    } else if (m.type === "start") {
+      stop();
+      M = models[m.file];
+      S = newSession(m.lang);
+    } else if (m.type === "replay") {
+      // auto-detect switched the language: the old session is dropped (no events), a new one hears the recording so far
+      if (S) { x.tinyasr_session_free(S); S = 0; }
+      M = models[m.file];
+      S = newSession(m.lang);
+      const ev = [];
+      for (const c of m.chunks) ev.push(...JSON.parse(str(withPcm(c, p => x.tinyasr_session_push(S, p, c.length)))));
+      postMessage({ type: "events", reset: true, ev });
+      if (m.finish) stop();
+    } else if (m.type === "audio") {
+      if (S) postMessage({ type: "events", ev: JSON.parse(str(withPcm(m.x, p => x.tinyasr_session_push(S, p, m.x.length)))) });
+    } else if (m.type === "stop") {
+      stop(); postMessage({ type: "stopped" });
+    } else if (m.type === "file") {
+      stop();
+      const t = performance.now();
+      const totalSec = m.x.length / 16000;
+      const f = create((l, err, n) => x.tinyasr_file_new(models[m.file], l, BEAM, err, n), m.lang);
+      const drain = () => {
+        for (let r; (r = x.tinyasr_file_next(f));) {
+          postMessage({ type: "events", ev: [{ type: "commit", words: JSON.parse(str(r)) }] });
+          postMessage({ type: "progress", done: totalSec > 0 ? Math.min(1, x.tinyasr_file_position(f) / totalSec) : 1, lang: str(x.tinyasr_file_lang(f)) });
+        }
+      };
+      for (let off = 0; off < m.x.length; off += 80000) {
+        const ch = m.x.subarray(off, Math.min(off + 80000, m.x.length));
+        withPcm(ch, p => x.tinyasr_file_push(f, p, ch.length));
+        drain();
+      }
+      x.tinyasr_file_finish(f);
+      drain();
+      const lang = str(x.tinyasr_file_lang(f));
+      x.tinyasr_file_free(f);
+      postMessage({ type: "filedone", rtf: (performance.now() - t) / 1000 / totalSec, lang });
+    }
+  } catch (err) { postMessage({ type: "error", text: String(err && err.stack || err) }); }
+};
+</script>
+<script>
+const $=id=>document.getElementById(id), out=$('out'), audio=document.querySelector('audio'),canvas=document.querySelector('canvas'),pen=canvas.getContext('2d')
+let engine,mode='init',ctx,stream,node,parts=[],samples=0,words=[],url,recording,dirty=false
+function say(s){$('msg').textContent=s}
+function state(m,s){
+ mode=m;say(s);$('mic').disabled=!['idle','mic'].includes(m);$('mic').classList.toggle('live',m==='mic');$('mic').textContent=m==='mic'?'■　録音停止':'●　録音開始'
+ $('choose').disabled=$('lang').disabled=$('reset').disabled=out.readOnly=m!=='idle';count()
+}
+function count(){
+ $('count').textContent=out.value.length.toLocaleString()+' 文字'
+ $('copy').disabled=$('save').disabled=!out.value.trim()||mode!=='idle'
+}
+out.oninput=()=>{dirty=true;count()}
+window.onbeforeunload=e=>{if(dirty||mode==='mic'){e.preventDefault();e.returnValue=true}}
+function clock(t){$('time').textContent=String(Math.floor(t/60)).padStart(2,'0')+':'+String(Math.floor(t%60)).padStart(2,'0')}
+function wave(x){
+ let n=Math.floor(canvas.clientWidth/6),h=canvas.clientHeight
+ canvas.width=canvas.clientWidth*2;canvas.height=h*2;pen.scale(2,2)
+ for(let i=0;i<n;i++){
+ let a=0;if(x)for(let j=Math.floor(i*x.length/n);j<(i+1)*x.length/n;j+=Math.max(1,Math.floor(x.length/n/160)))a=Math.max(a,Math.abs(x[j]))
+ else a=(.16+.11*Math.sin(i*.45)+.07*Math.cos(i*.76))*(.2+.8*Math.sin(i/n*Math.PI)**2)
+ let v=Math.min(h-4,3+h*(x?Math.sqrt(a):a));pen.fillStyle=x?'#6ee3cd':'#557aa5';pen.fillRect(i*6+1,(h-v)/2,3,v)
+ }}
+wave()
+function clearAll(){
+ if((out.value||url)&&!confirm('現在の文章と音声をクリアしますか？'))return false
+ audio.pause();audio.removeAttribute('src');audio.load();audio.hidden=$('wav').hidden=true
+ if(url)URL.revokeObjectURL(url);url=recording=null;parts=[];samples=0;words=[];out.value='';dirty=false;$('filename').textContent='';$('note').textContent='ページを閉じると内容は消えます。';count();wave();clock(0);say('録音・ファイル入力ができます');return true
+}
+$('reset').onclick=clearAll
+function play(blob,name){audio.src=url=URL.createObjectURL(blob);audio.hidden=false;$('filename').textContent=name}
+function endMic(){if(node)node.disconnect();node=null;stream?.getTracks().forEach(t=>t.stop());stream=null;ctx?.close();ctx=null}
+function fail(s){endMic();state('idle',s)}
+function onMessage({data:m}){
+ if(m.type==='events'){
+ if(!m.ev.length)return
+ let open=[]
+ for(const e of m.ev){
+ if(e.type==='commit')words.push(...e.words)
+ if(e.type==='replace')words=e.words
+ if(e.type==='partial')open=[...e.open,...e.tail];else open=[]
+ }
+ out.value=words.concat(open).map((w,i)=>(i&&!w.join&&!w.text.startsWith('\n')?' ':'')+w.text).join('');out.scrollTop=out.scrollHeight;dirty=!!out.value;count()
+ }else if(m.type==='progress')say('文字起こし中　'+Math.round(m.done*100)+'%')
+ else if(['filedone','stopped'].includes(m.type))state('idle',out.value.trim()?'文字起こし完了':'音声を認識できませんでした')
+ else if(m.type==='error'){console.error(m.text);fail('認識に失敗しました。短い音声でお試しください。')}
+}
+const request=type=>({type,file:'ja.tzf',lang:$('lang').value})
+$('choose').onclick=()=>$('file').click()
+$('file').onchange=e=>{let f=e.target.files[0];e.target.value='';loadFile(f)}
+window.ondragover=e=>{e.preventDefault();if(mode==='idle')$('deck').classList.add('drag')}
+window.ondragleave=()=>$('deck').classList.remove('drag')
+window.ondrop=e=>{e.preventDefault();window.ondragleave();loadFile(e.dataTransfer.files[0])}
+async function loadFile(f){
+ if(!f||mode!=='idle'||!clearAll())return
+ state('file','音声を読み込み中...')
+ try{
+ const buf=await new OfflineAudioContext(1,1,16000).decodeAudioData(await f.arrayBuffer())
+ const x=new Float32Array(buf.length)
+ for(let i=0;i<buf.numberOfChannels;i++){const a=buf.getChannelData(i);for(let j=0;j<a.length;j++)x[j]+=a[j]/buf.numberOfChannels}
+ play(f,f.name);wave(x);clock(buf.duration);say('文字起こし中...');engine.postMessage({...request('file'),x},[x.buffer])
+ }catch(e){fail('読み込めません。WAV または MP3 をお試しください。')}
+}
+function makeWav(){
+ const b=new ArrayBuffer(44+samples*2),v=new DataView(b)
+ for(const [i,s] of [[0,'RIFF'],[8,'WAVEfmt '],[36,'data']])for(let j=0;j<s.length;j++)v.setUint8(i+j,s.charCodeAt(j))
+ for(const [i,n] of [[4,36+samples*2],[16,16],[24,16000],[28,32000],[40,samples*2]])v.setUint32(i,n,true)
+ for(const [i,n] of [[20,1],[22,1],[32,2],[34,16]])v.setUint16(i,n,true)
+ let k=44;for(const a of parts)for(const y of a){v.setInt16(k,Math.max(-1,Math.min(1,y))*32767,true);k+=2}
+ parts=[];return new Blob([b],{type:'audio/wav'})
+}
+function finish(){
+ if(mode!=='mic')return
+ state('wait','認識結果を確定中...');endMic();engine.postMessage(request('stop'))
+ if(samples){recording=makeWav();play(recording,'マイク録音');$('wav').hidden=false}
+}
+$('mic').onclick=async()=>{
+ if(mode==='mic')return finish()
+ if(mode!=='idle'||!clearAll())return
+ state('wait','マイクの使用を許可してください')
+ try{
+ ctx=new AudioContext({sampleRate:16000});await ctx.resume()
+ stream=await navigator.mediaDevices.getUserMedia({audio:true})
+ const src=ctx.createMediaStreamSource(stream)
+ node=ctx.createScriptProcessor(4096,1,1)
+ node.onaudioprocess=e=>{
+ if(mode!=='mic')return
+ const x=e.inputBuffer.getChannelData(0).slice()
+ parts.push(x);samples+=x.length;clock(samples/16000);wave(x);engine.postMessage({type:'audio',x})
+ }
+ stream.getAudioTracks()[0].onended=finish
+ engine.postMessage(request('start'));state('mic','録音中');src.connect(node);node.connect(ctx.destination)
+ }catch(e){fail('マイクを使用できません。ブラウザの権限と接続を確認してください。')}
+}
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText(out.value)}catch{out.select();if(!document.execCommand('copy'))return $('note').textContent='選択範囲を手動でコピーしてください。'}$('note').textContent='コピーしました。'}
+function download(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)}
+$('wav').onclick=()=>download(recording,'recording.wav')
+let table
+$('save').onclick=()=>{
+ if(!table){
+ table=new Map();const dec=new TextDecoder('shift_jis')
+ function add(bytes){const c=dec.decode(Uint8Array.from(bytes));if(c.length===1&&c.charCodeAt(0)!==65533&&!table.has(c))table.set(c,bytes)}
+ for(let i=0;i<256;i++){add([i]);if(i>=129&&i<=159||i>=224&&i<=252)for(let j=64;j<=252;j++)add([i,j])}
+ }
+ const s=out.value.replace(/\n/g,'\r\n'),bytes=[]
+ for(const c of s){if(!table.has(c)){if(confirm('ANSI で表せない文字があります。UTF-8 で保存しますか？'))download(new Blob(['\ufeff',s]),'transcript-utf8.txt');return}bytes.push(...table.get(c))}
+ download(new Blob([Uint8Array.from(bytes)]),'transcript.txt');$('note').textContent='TXT を出力しました（CP932）。';dirty=false
+}
+async function unpack(id){
+ const el=$(id),a=Uint8Array.fromBase64?Uint8Array.fromBase64(el.textContent):Uint8Array.from(atob(el.textContent),c=>c.charCodeAt(0));el.remove()
+ return new Response(new Blob([a]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
+}
+async function boot(){
+ state('init','日本語モデルを準備中...')
+ try{
+ const src=URL.createObjectURL(new Blob([$('threads-src').textContent,$('worker-src').textContent],{type:'text/javascript'}))
+ engine=new Worker(src)
+ engine.onerror=e=>{console.error(e.message);endMic();state('error','起動エラー。ページを開き直してください。')}
+ engine.onmessage=async e=>{
+ const m=e.data
+ if(m.type==='ready'){
+ try{const buf=await unpack('model');engine.postMessage({...request('model'),buf},[buf])}catch{state('error','日本語モデルの展開に失敗しました')}
+ }else if(m.type==='loaded'){engine.onmessage=onMessage;state('idle','録音・ファイル入力ができます')}
+ else if(m.type==='error'){console.error(m.text);state('error','モデルを読み込めませんでした')}
+ }
+ const wasm=await unpack('wasm'),vad=await unpack('vad')
+ engine.postMessage({type:'init',threads:1,wasm,vad},[wasm,vad])
+ }catch(e){console.error(e);state('error','最新版の Chrome または Edge で開いてください')}
+}
+</script>
+<script type="text/plain" id="wasm"></script>
+<script src="./wasm-00.js"></script>
+<script type="text/plain" id="vad"></script>
+<script src="./vad-00.js"></script>
+<script type="text/plain" id="model"></script>
+<script src="./model-00.js"></script>
+<script src="./model-01.js"></script>
+<script src="./model-02.js"></script>
+<script src="./model-03.js"></script>
+<script src="./model-04.js"></script>
+<script src="./model-05.js"></script>
+<script src="./model-06.js"></script>
+<script src="./model-07.js"></script>
+<script src="./model-08.js"></script>
+<script src="./model-09.js"></script>
+<script src="./model-10.js"></script>
+<script src="./model-11.js"></script>
+<script src="./model-12.js"></script>
+<script src="./model-13.js"></script>
+<script src="./model-14.js"></script>
+<script src="./model-15.js"></script>
+<script src="./model-16.js"></script>
+<script src="./model-17.js"></script>
+
+<script>boot()</script></html>
